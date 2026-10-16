@@ -1,4 +1,7 @@
-# epb_twin (working name)
+# epb_twin
+
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23426488.svg)](https://doi.org/10.5281/zenodo.23426488)
+[![tests](https://github.com/qbzhang666/epb_twin/actions/workflows/tests.yml/badge.svg)](https://github.com/qbzhang666/epb_twin/actions/workflows/tests.yml)
 
 [User guide](docs/USER_GUIDE.md) · [快速入门](docs/QUICKSTART.zh.md) · BSD 3-Clause
 
@@ -16,7 +19,7 @@ a **machine** file and a **ground** file. Everything else is shared.
 | 2 | Machine and ground files (`spec.py`, `specs/*.yaml`) read by the advance and load models | done, tested |
 | 3 | Synthetic drive (`synthetic.py`), deviations, tools (`tools.py`), load model (`loads.py`), project file, agents (OpenAI-compatible, Anthropic, MCP, external), benchmark, CLI | done, tested |
 | 4 | Advance model in the package (`fe/`), units in adapters, adapter examples (logger, Chinese headers), audit log, licence, citation, CI (Python 3.9-3.13, three OS, FE smoke test), containers, docs (English, Chinese quick start) | done, tested |
-| 5 | Release v0.1.0 on GitHub with a Zenodo DOI (after the IP check) | next |
+| 5 | Release v0.1.0 on GitHub with a Zenodo DOI (10.5281/zenodo.23426488) | done |
 
 ## Quick start
 ```
