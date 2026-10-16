@@ -168,6 +168,8 @@ The model chooses tools and arguments; the tools run on your computer and return
 
 Fix the model version (an Ollama digest, a dated model id) and report it with the scores.
 
+Hardware sizing and step-by-step Ollama set-up: [LOCAL_MODELS.md](LOCAL_MODELS.md).
+
 ## 6. Benchmark
 `bench` builds two task sets from the project itself: **basic** (case lines, window search, load split, job writing,
 a sweep effect) and **hard** (data-quality warnings, an infeasible window, an override, a comparison, a contradictory
