@@ -194,7 +194,8 @@ def make_stage_class():
               "loads": (node_idx, F[n, 3]),         POINT_LOAD, ramped with the pseudo-time
               "prescribed": (node_idx, U[n, 3]),    DISPLACEMENT of the stage, ramped
               "rot_free": node_idx,                 nodes whose rotations are free (the shells'); others fixed
-              "on_step": callable(stage)}           called after every converged step (may end the stage)"""
+              "on_step": callable(stage)}           called after every converged step (may end the stage)
+              "extra_loads": callable(stage) -> (node_idx, F[n, 3]), added to POINT_LOAD at every step (not ramped)"""
 
         def __init__(self, model, parameters, bc, groups):
             super().__init__(model, parameters); self.bc = bc; self.groups = groups; self.history = []
@@ -240,6 +241,17 @@ def make_stage_class():
                 else:
                     for i, Fi, F0i in zip(idx, F, F0):
                         nodes[i].SetSolutionStepValue(SM.POINT_LOAD, list(F0i + f * (Fi - F0i)))
+            if "extra_loads" in self.bc:                                # loads that depend on the solution (friction), set per step
+                base = {}
+                if "loads" in self.bc:
+                    idx, F = self.bc["loads"]; F0 = self.bc.get("loads_from")
+                    base = {int(i): (f * Fi if F0 is None else F0i + f * (Fi - F0i)) for i, Fi, F0i in
+                            zip(idx, F, F if F0 is None else F0)}
+                acc = {}
+                for i, Fi in zip(*self.bc["extra_loads"](self)):
+                    acc[int(i)] = acc.get(int(i), 0.0) + np.asarray(Fi, float)
+                for i, Fi in acc.items():
+                    nodes[i].SetSolutionStepValue(SM.POINT_LOAD, list(np.asarray(base.get(i, np.zeros(3)), float) + Fi))
             f = self.bc.get("scale_prescribed", lambda t: t)(t)
             if "prescribed" in self.bc:
                 idx, U = self.bc["prescribed"]
