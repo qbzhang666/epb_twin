@@ -1,6 +1,6 @@
 # epb_twin
 
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23426488.svg)](https://doi.org/10.5281/zenodo.23426488)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24221314.svg)](https://doi.org/10.5281/zenodo.24221314)
 [![tests](https://github.com/qbzhang666/epb_twin/actions/workflows/tests.yml/badge.svg)](https://github.com/qbzhang666/epb_twin/actions/workflows/tests.yml)
 
 [User guide](docs/USER_GUIDE.md) · [快速入门](docs/QUICKSTART.zh.md) · BSD 3-Clause

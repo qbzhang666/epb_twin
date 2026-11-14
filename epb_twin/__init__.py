@@ -3,7 +3,7 @@
 Layer 1: a standard per-ring record (schema.py), project adapters that map a raw record onto it
 (adapter.py, adapters/*.yaml) and a normaliser that absorbs deviations of form (normalise.py).
 Layer 2: machine and ground files (spec.py) read by the advance and load models."""
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 from .schema import FIELDS, DERIVED, validate                     # noqa: F401
 from .adapter import Adapter, load_adapter                        # noqa: F401
 try:                                                              # pandas is needed only by the normaliser:

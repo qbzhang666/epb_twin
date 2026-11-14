@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "epb-twin"
-version = "0.1.0"
+version = "0.2.0"
 description = "Tested tools for ring-by-ring analysis of EPB shield drives, with an optional language-model agent"
 readme = "README.md"
 requires-python = ">=3.9"
