@@ -29,7 +29,7 @@ def test_demo_end_to_end():
     msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}]
     out = subprocess.run([sys.executable, "-m", "epb_twin", "mcp", "--project", str(d / "project.yaml")], input="\n".join(map(json.dumps, msgs)) + "\n",
                          capture_output=True, text=True, cwd=Path(__file__).resolve().parents[1]).stdout.splitlines()
-    assert len(json.loads(out[1])["result"]["tools"]) == 6
+    assert len(json.loads(out[1])["result"]["tools"]) == len(ts.TOOLS) == 8      # six core tools and two back-analysis tools
 
 
 if __name__ == "__main__":

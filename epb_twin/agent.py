@@ -24,13 +24,25 @@ PROPS = {
                   ["cases", "name"]),
     "summarise_results": ("Metrics of finished runs (settlement, shield convergence, lining forces); with base, the change in per cent.",
                           {"tags": {"type": "array", "items": {"type": "string"}}, "base": {"type": "string"}}, ["tags"]),
+    "monitoring_points": ("Monitored surface points: measured step at face passage, largest reading, whether the response is "
+                          "identifiable, and the record at that ring (grout ratio, face pressure).",
+                          {"window": {"type": "string"}}, []),
+    "predict_settlement": ("Settlement (mm, positive down) at a monitored point for a shield-gap support gap_lambda (bentonite "
+                           "over face pressure, 0-1) and an optional factor on the rock modulus, interpolated between finished runs.",
+                           {"point": {"type": "string"}, "gap_lambda": {"type": "number"}, "rock_E_scale": {"type": "number"}},
+                           ["point", "gap_lambda"]),
     "submit_answer": ("Submit the final answer as a JSON object with the requested fields.", {"answer": {"type": "object"}}, ["answer"]),
 }
+BACK_TOOLS = ("monitoring_points", "predict_settlement")
 
 
-def tool_schemas(style="anthropic"):
+def tool_schemas(style="anthropic", names=None):
+    """Schemas of the tools; names: the tools a Toolset offers (default: the six core tools and submit_answer)."""
+    keep = set(names or [n for n in PROPS if n not in BACK_TOOLS]) | {"submit_answer"}
     out = []
     for name, (desc, props, req) in PROPS.items():
+        if name not in keep:
+            continue
         params = {"type": "object", "properties": props, "required": req}
         out.append({"name": name, "description": desc, "input_schema": params} if style == "anthropic" else
                    {"type": "function", "function": {"name": name, "description": desc, "parameters": params}})
@@ -66,7 +78,7 @@ class OpenAIAgent:
     def __call__(self, prompt, ts):
         msgs = [{"role": "system", "content": system_prompt(ts)}, {"role": "user", "content": prompt}]
         for _ in range(self.max_turns):
-            m = self._post({"model": self.model, "messages": msgs, "tools": tool_schemas("openai"),
+            m = self._post({"model": self.model, "messages": msgs, "tools": tool_schemas("openai", list(ts.TOOLS)),
                             "temperature": self.temperature})["choices"][0]["message"]
             msgs.append({k: v for k, v in m.items() if k in ("role", "content", "tool_calls")})
             calls = m.get("tool_calls") or []
@@ -98,7 +110,7 @@ class AnthropicAgent:
         msgs = [{"role": "user", "content": prompt}]
         for _ in range(self.max_turns):
             r = self.client.messages.create(model=self.model, max_tokens=2000, system=system_prompt(ts),
-                                            tools=tool_schemas("anthropic"), messages=msgs)
+                                            tools=tool_schemas("anthropic", list(ts.TOOLS)), messages=msgs)
             msgs.append({"role": "assistant", "content": r.content})
             uses = [b for b in r.content if b.type == "tool_use"]
             if not uses:

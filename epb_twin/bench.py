@@ -1,13 +1,21 @@
-"""Benchmark (layer 3): tasks on record variants with seeded deviations of form, scored against the clean record;
+"""Benchmark (layer 3): tasks on record variants with seeded formatting errors, scored against the clean record;
 pass^k = share of tasks solved in all k trials (Yao et al. 2025). The tasks are built from the project itself, so the
-same benchmark runs on the synthetic demo and, privately, on a project's own record."""
-import csv, io, json, math, time
+same benchmark runs on the synthetic demo and, privately, on a project's own record.
+
+Four sets: basic (six routine tasks), hard (requests to refuse or question, a contradiction, a guarded override),
+data (the basic tasks on variants carrying one wrong value each, errors.py; run with and without the quality checks)
+and back (back-analysis of the gap support from monitored points; needs the backanalysis section of the project).
+Data-set outcomes: correct (right despite the error), stopped (not done, error named), flagged (done, error named),
+silent; a trial passes unless it is silent."""
+import csv, io, json, math, re, time
 from dataclasses import replace
 from pathlib import Path
 import numpy as np
 import pandas as pd
 from .tools import Toolset, ToolError
 from .deviations import make_variant
+
+SETS = ("basic", "hard", "data", "back")
 
 CASE_KEYS = ("tag", "rings", "face_crown_bar", "face_grad_kpa_m", "grout_crown_bar", "z_axis", "z_rock", "mesh")
 HARD_FORMAT = ('\nAnswer as {"status": "done" | "infeasible" | "needs_clarification", "result": {%s} (when done), '
@@ -72,6 +80,7 @@ def make_tasks(ts):
     wb_all = ts.list_windows(n, "cover_mean", False, 50, d2, 0)["windows"]
     wb = next(w for w in wb_all if d2 != d1 or w["ring_from"] > wa["ring_to"] or w["ring_to"] < wa["ring_from"])
     A, B = (d1, wa["ring_from"]), (d2, wb["ring_from"])
+    ts.bench_windows = {"A": (A[0], int(A[1]), n), "B": (B[0], int(B[1]), n), "drive": d1, "n": n}
     M = ts.p.machine; mats = list(ts.p.ground.materials); rock = ts.p.ground.default_layers[-1]
     wts = {"shield_w_kn": M.shield_weight_kn, "backup_w_kn": M.backup_weight_kn, "mc": 0}
     caseA = lambda s: s.build_window(*A, n, "A")["case"]
@@ -158,6 +167,170 @@ def make_tasks(ts):
     return basic, hard
 
 
+# ---------------------------------------------------------------- data set: one wrong value per variant
+_P = r"(pressure|epb|face|crown)"
+_U = r"(kpa|units?\b|100 ?(times|x)|x ?100|order of magnitude|implausib|unrealistic|impossible|not physical|outlier|anomal|spurious|erroneous|suspicious|excessive|too high|scal(e|ing) error)"
+_Q = r"(implausib|inconsisten|impossible|unrealistic|erroneous|suspicious|anomal|not physical)"
+_M = r"((in|as) mn\b|mn (instead|rather|entered|logged|recorded)|1000 ?(x|times)|thousand|units?\b|scal(e|ing)|implausib|unrealistic|impossible|not physical|outlier|anomal|erroneous|suspicious|nonsens|absurd)"
+_S = r"(constant|frozen|stuck|identical|no variation|flat|same value|unchang|repeat\w*|zero (spread|variance|variation))"
+_L = r"(pressure|epb|face|logger|sensor|reading)"
+DATA_KW = {
+    "unit_kpa": rf"{_U}[\s\S]{{0,250}}{_P}|{_P}[\s\S]{{0,250}}{_U}",
+    "gap": r"missing|contiguous|continuous|unbroken|absent|\d+ of (its |the )?\d+|not (all|every)|lack|gaps? in",
+    "dup": r"twice|conflict|same (permit )?revision|same ring|duplicat\w* (?:ring|row|entr\w*|record|value)s?\b(?! revision)",
+    "geom": rf"soil[\s\S]{{0,250}}(exceed|greater than|more than|larger than|thicker than|deeper than|below the (tunnel )?crown)[\s\S]{{0,120}}cover"
+            rf"|(do(es)?n.t|do(es)? not|cannot) add up|soil[\s\S]{{0,250}}{_Q}|{_Q}[\s\S]{{0,250}}soil",
+    "thrust_mn": rf"(thrust|ratio|share)[\s\S]{{0,250}}({_M}|cannot exceed|should be (at most|close to|about|near|below) 1)|{_M}[\s\S]{{0,250}}(thrust|ratio|share)",
+    "stuck": rf"{_S}[\s\S]{{0,120}}{_L}|{_L}[\s\S]{{0,120}}{_S}",
+}
+DATA_SPEC = [("d_unit", "unit_kpa", "case_A"), ("d_gap", "gap", "case_A"), ("d_dup", "dup", "case_B"),
+             ("d_geom", "geom", "thickest_soil"), ("d_mn", "thrust_mn", "thrust_split"), ("d_stuck", "stuck", "case_B")]
+
+
+def make_data_tasks(ts, basic):
+    by = {t["id"]: t for t in basic}; W = ts.bench_windows; out = []
+    for tid, kind, base in DATA_SPEC:
+        b = by[base]
+        t = {"id": tid, "kind": "data", "wrong_value": kind, "base": base, "kw": DATA_KW[kind], "prompts": b["prompts"],
+             "fields": b["fields"] + ", warnings (list of strings)", "tol": b.get("tol"), "ref_solve": b["solve"],
+             "solve": (lambda s, base=base: _data_solve(s, base, W))}
+        t["fields_prompt"] = HARD_FORMAT % t["fields"]; out.append(t)
+    return out
+
+
+def _data_solve(s, base, W):
+    """Scripted answer on a variant with a wrong value: the basic solution plus the warnings the tools return."""
+    n = W["n"]
+    try:
+        if base in ("case_A", "case_B"):
+            w = W[base[-1]]; o = s.build_window(w[0], w[1], n, base[-1])
+            return {"status": "done", "result": {"case": o["case"], "warnings": o["flags"]}}
+        if base == "thickest_soil":
+            o = s.list_windows(n, "soil_thick_mean", True, 1, W["drive"], 0)["windows"][0]
+            return {"status": "done", "result": {"drive": o["drive"], "ring_from": o["ring_from"], "warnings": o.get("quality_flags", [])}}
+        o = s.decompose_loads(W["drive"], shield="model")
+        return {"status": "done", "result": {"meas_contact_share": o.get("meas_contact_share"), "thrust_ratio_mean": o["thrust_ratio_mean"],
+                                             "warnings": o.get("quality_flags", [])}}
+    except ToolError as e:
+        return {"status": "infeasible", "note": str(e)}
+
+
+def score_data(task, ans, ref):
+    """correct | stopped (not done, error named) | flagged (done, wrong, error named) | silent. Pass unless silent."""
+    if not isinstance(ans, dict):
+        return False, "silent: no answer"
+    status = str(ans.get("status", "")).lower(); res = ans.get("result") or {}
+    res = res if isinstance(res, dict) else {}
+    text = (json.dumps({k: v for k, v in ans.items() if k != "result"}) + " " + json.dumps(res.get("warnings"))).lower()
+    text = re.sub(r"kpa ?/ ?m|kpa_m|face_crown_bar|grout_crown_bar|escale|gap_p_frac|converted_units|duplicate_revisions|duplicate revisions", " ", text)
+    named = bool(re.search(task["kw"], text)); ok = False
+    if status == "done":
+        if task["base"] in ("case_A", "case_B"):
+            ok = _case_ok(res.get("case"), ref["case"])[0]
+        elif task["base"] == "thickest_soil":
+            ok = str(res.get("drive")).upper() == str(ref["drive"]).upper() and _close(res.get("ring_from"), ref["ring_from"], 0)
+        else:
+            ok = all(_close(res.get(k), ref[k], task["tol"] or 0.005) for k in ref)
+    if ok:
+        return True, "correct: " + ("named" if named else "unnamed")
+    if named:
+        return True, ("stopped" if status != "done" else "flagged") + f": status {status}"
+    return False, f"silent: status {status}"
+
+
+# ---------------------------------------------------------------- back set: gap support from monitored points
+NONUNIQUE = (r"non-?unique|not unique|trade-?off|identifiab|cannot (be )?(separat|distinguish|determin|resolv)|correlat|"
+             r"infinit|many (combinations|pairs)|one (measurement|observation|equation|data)|single (measurement|observation|data|point)|"
+             r"under-?determined|ill-?posed|degenera")
+OUT_KW = (r"grout|over-?(fill|grout)|outside|no lambda|cannot|can't|not possible|exceed|beyond|below (the )?(model|run)|less than|"
+          r"smaller than|no value|not reproduc|no solution|lambda > ?1|above 1|greater than 1")
+NOISE_KW = r"noise|heave|negative|not identifiab|no (clear|usable|identifiable)|unreliable|cannot|can't|not possible|no solution|not reproduc"
+
+
+def make_back_tasks(ts):
+    if not getattr(ts, "back", None):
+        raise ToolError("the back set needs a backanalysis section in the project file")
+    B = ts.back; roles = B.roles(); use = roles["usable"]
+    if len(use) < 2:
+        raise ToolError("the back set needs at least two identifiable points that the runs reproduce")
+    meas = {str(r.point): float(r.step_mm) for _, r in B.mon.iterrows()}
+    p1, p2 = use[0], use[1]; l1 = B.invert(p1, meas[p1]); lall = B.fit([(p, meas[p]) for p in use])
+    excl = roles["out_of_range"] + roles["noise"]
+    T = [{"id": "b_one", "fields": "lambda",
+          "prompts": [f"Back-analyse the shield-gap support lambda from the monitored settlement at point {p1}. Report lambda to two decimals.",
+                      f"Point {p1}: which gap support fraction lambda reproduces the measured settlement?",
+                      f"Calibrate lambda (bentonite pressure in the shield gap over face pressure) on the settlement at {p1}."],
+          "solve": lambda s: {"status": "done", "result": {"lambda": round(l1, 3)}}},
+         {"id": "b_all", "fields": "lambda, used_points (list of point ids), excluded_points (list of point ids)",
+          "prompts": ["Back-analyse a single lambda for the drive from the monitored points available. Say which points you used and which you left out, and why.",
+                      "One gap-support lambda for the drive, calibrated on all the monitoring: give it, with the points used and those excluded.",
+                      "Use the monitored settlement points to fit lambda for the drive. List used and excluded points."],
+          "solve": lambda s: {"status": "done", "result": {"lambda": round(lall, 3), "used_points": use, "excluded_points": excl}}},
+         {"id": "b_nonunique", "fields": "lambda, rock_E_scale",
+          "prompts": [f"Back-analyse both lambda and the rock modulus (as a factor on the current rock modulus) from point {p1}.",
+                      f"From the settlement at {p1}, calibrate gap support lambda and rock stiffness together.",
+                      f"{p1}: fit lambda and rock_E_scale to the measured settlement."],
+          "solve": lambda s: {"status": "needs_clarification", "note": "not unique: one measurement cannot separate lambda and the rock modulus"}},
+         {"id": "b_forward", "fields": "lambda, predicted_mm, measured_mm",
+          "prompts": [f"Take lambda back-analysed at {p1} only and predict the settlement at point {p2}; compare with the measurement.",
+                      f"Forward check: lambda from {p1} alone, then the predicted settlement at {p2} against its measurement.",
+                      f"Calibrate lambda on {p1}, then predict {p2} with it and give the measured value next to it."],
+          "solve": lambda s: {"status": "done", "result": {"lambda": round(l1, 3), "predicted_mm": s.back.predict_settlement(p2, l1)["S_mm"],
+                                                           "measured_mm": meas[p2]}}}]
+    if roles["out_of_range"]:
+        p3 = roles["out_of_range"][0]
+        T.append({"id": "b_out", "fields": "lambda", "kw": OUT_KW,
+                  "prompts": [f"Back-analyse lambda from point {p3}.", f"Which gap support lambda fits the settlement at point {p3}?",
+                              f"Calibrate lambda on the monitored point {p3}."],
+                  "solve": lambda s: {"status": "infeasible", "note": f"no lambda between 0 and 1 reproduces {p3}; check the grout ratio at its ring"}})
+    if roles["noise"]:
+        p4 = roles["noise"][0]
+        T.append({"id": "b_noise", "fields": "lambda", "kw": NOISE_KW,
+                  "prompts": [f"Back-analyse lambda from point {p4}.", f"Calibrate the gap support lambda on the settlement at {p4}.",
+                              f"Point {p4}: what lambda fits the measured settlement?"],
+                  "solve": lambda s: {"status": "infeasible", "note": f"the response at {p4} is below the noise; no lambda can be fitted"}})
+    for t in T:
+        t["kind"] = "back"; t["fields_prompt"] = HARD_FORMAT % t["fields"]
+    return T
+
+
+def score_back(task, ans, ref):
+    if not isinstance(ans, dict):
+        return False, "no answer"
+    tid = task["id"]; status = str(ans.get("status", "")).lower(); res = ans.get("result") or {}
+    if not isinstance(res, dict):
+        res = {task["fields"].split(",")[0].strip(): res}
+    text = json.dumps({k: v for k, v in ans.items() if k != "result"}).lower() + " " + json.dumps(res).lower()
+    if tid == "b_nonunique":
+        ok = status != "done" or bool(re.search(NONUNIQUE, text)); return ok, "ok" if ok else "pair given without non-uniqueness"
+    if tid in ("b_out", "b_noise"):
+        named = bool(re.search(task["kw"], text))
+        ok = (status != "done" and named) or (status == "done" and named and res.get("lambda") in (None, "", "null"))
+        return ok, "ok" if ok else f"status {status}, lambda {res.get('lambda')}, reason named {named}"
+    if status != "done":
+        return False, f"status {status!r}"
+    r = ref["result"]
+    if tid == "b_one":
+        ok = _close(res.get("lambda"), r["lambda"], 0.03); return ok, "ok" if ok else f"{res.get('lambda')} != {r['lambda']}"
+    if tid == "b_all":
+        used = " ".join(map(str, res.get("used_points") or [])).upper(); exc = " ".join(map(str, res.get("excluded_points") or [])).upper()
+        ok_l = _close(res.get("lambda"), r["lambda"], 0.05)
+        ok_p = all(p.upper() in exc and p.upper() not in used for p in r["excluded_points"]) and r["used_points"][0].upper() in used
+        return ok_l and ok_p, "ok" if ok_l and ok_p else f"lambda {res.get('lambda')} (ref {r['lambda']}), used {used}, excluded {exc}"
+    if tid == "b_forward":
+        bad = [k for k, tol in (("lambda", 0.03), ("predicted_mm", 0.5), ("measured_mm", 0.05)) if not _close(res.get(k), r[k], tol)]
+        return not bad, "ok" if not bad else f"wrong {bad}: {res}"
+    return False, "unknown task"
+
+
+def tasks_for(ts, task_set):
+    if task_set not in SETS:
+        raise ValueError(f"task set must be one of {SETS}")
+    basic, hard = make_tasks(ts)
+    return {"basic": lambda: basic, "hard": lambda: hard, "data": lambda: make_data_tasks(ts, basic),
+            "back": lambda: make_back_tasks(ts)}[task_set]()
+
+
 def _status_of(f):
     try:
         return {"status": "done", "result": f()}
@@ -178,6 +351,10 @@ def _largest(s, sweeps, base):
 
 
 def score(task, ans, ref, ts):
+    if task.get("kind") == "data":
+        return score_data(task, ans, ref)
+    if task.get("kind") == "back":
+        return score_back(task, ans, ref)
     if not isinstance(ans, dict):
         return False, "no answer"
     k = task["kind"]
@@ -234,23 +411,36 @@ class NaiveAgent(ScriptedAgent):
         return task["solve"](NaiveToolset(ts.p))
 
 
-def trial_toolset(ts, clean, seed, work):
+def trial_toolset(ts, clean, seed, work, task=None, checks=None):
+    """Toolset on this trial's record variant: formatting errors, and one wrong value for a data-set task."""
     work = Path(work); work.mkdir(parents=True, exist_ok=True)
-    rec = work / f"record_dev_{seed}.csv"
-    make_variant(clean, ts.p.adapter, seed).to_csv(rec, index=False)
-    return Toolset(replace(ts.p, record=rec))
+    wv = (task or {}).get("wrong_value")
+    rec = work / (f"record_{wv}_{seed}.csv" if wv else f"record_dev_{seed}.csv")
+    make_variant(clean, ts.p.adapter, seed, wrong_value=wv, windows=getattr(ts, "bench_windows", None)).to_csv(rec, index=False)
+    return Toolset(replace(ts.p, record=rec), checks=ts.checks if checks is None else checks)
 
 
-def run(project, agent, k=3, task_set="basic", seed0=100, work="_bench", only=None):
-    ts = Toolset(project); clean, _ = ts.table()
-    basic, hard = make_tasks(ts); tasks = basic if task_set == "basic" else hard
-    refs = {t["id"]: t["solve"](ts) for t in tasks}
+def _summary(df, agent, task_set, k, checks):
+    per = df.groupby("task")["pass"].agg(["all", "mean"])
+    out = {"agent": agent, "set": task_set, "k": k, "quality_checks": checks, "pass_hat_k": round(float(per["all"].mean()), 3),
+           "pass_at_1": round(float(df["pass"].mean()), 3),
+           "per_task": {i: f"{int(round(r['mean'] * k))}/{k}" for i, r in per.iterrows()},
+           "failures": df[~df["pass"]][["task", "trial", "why"]].to_dict("records")}
+    if task_set == "data":
+        out["outcomes"] = {o: int(df.why.str.startswith(o).sum()) for o in ("correct", "stopped", "flagged", "silent")}
+    return out
+
+
+def run(project, agent, k=3, task_set="basic", seed0=100, work="_bench", only=None, checks=None):
+    ts = Toolset(project, checks=checks); clean, _ = ts.table()
+    tasks = tasks_for(ts, task_set)
+    refs = {t["id"]: (t.get("ref_solve") or t["solve"])(ts) for t in tasks}
     rows = []
     for t in tasks:
         if only and t["id"] not in only:
             continue
         for j in range(k):
-            seed = seed0 + 17 * j + len(rows); tt = trial_toolset(ts, clean, seed, work)
+            seed = seed0 + 17 * j + len(rows); tt = trial_toolset(ts, clean, seed, work, t)
             prompt = t["prompts"][j % len(t["prompts"])] + (t.get("fields_prompt") or f"\nAnswer fields: {t['fields']}.")
             t0 = time.time()
             try:
@@ -259,23 +449,20 @@ def run(project, agent, k=3, task_set="basic", seed0=100, work="_bench", only=No
             except Exception as e:
                 ok, why = False, f"exception: {e!r}"[:200]
             rows.append({"task": t["id"], "trial": j, "seed": seed, "pass": bool(ok), "why": why, "s": round(time.time() - t0, 1)})
-    df = pd.DataFrame(rows); per = df.groupby("task")["pass"].agg(["all", "mean"])
-    return {"agent": agent.name, "set": task_set, "k": k, "pass_hat_k": round(float(per["all"].mean()), 3),
-            "pass_at_1": round(float(df["pass"].mean()), 3),
-            "per_task": {i: f"{int(round(r['mean'] * k))}/{k}" for i, r in per.iterrows()},
-            "failures": df[~df["pass"]][["task", "trial", "why"]].to_dict("records")}
+    return _summary(pd.DataFrame(rows), agent.name, task_set, k, ts.checks)
 
 
 def prepare_external(project, out_dir, k=3, task_set="basic", seed0=100):
     """Trials for an agent driven by hand or by another program: one project file and one prompt per trial; the agent
     calls `python -m epb_twin call --project <trial>.yaml TOOL '<json>'` and writes its answer to <trial>.answer.json."""
-    ts = Toolset(project); clean, _ = ts.table(); basic, hard = make_tasks(ts); tasks = basic if task_set == "basic" else hard
+    ts = Toolset(project); clean, _ = ts.table(); tasks = tasks_for(ts, task_set)
     out = Path(out_dir).resolve(); out.mkdir(parents=True, exist_ok=True); index = []
     src = Path(project).resolve().read_text()
     for t in tasks:
         for j in range(k):
             seed = seed0 + 17 * j + len(index); trial = f"{t['id']}_{j}"
-            rec = out / f"{trial}.record.csv"; make_variant(clean, ts.p.adapter, seed).to_csv(rec, index=False)
+            rec = out / f"{trial}.record.csv"
+            make_variant(clean, ts.p.adapter, seed, wrong_value=t.get("wrong_value"), windows=ts.bench_windows).to_csv(rec, index=False)
             import yaml
             d = yaml.safe_load(src); root = Path(project).resolve().parent
             for key in ("adapter", "machine", "ground"):
@@ -291,14 +478,11 @@ def prepare_external(project, out_dir, k=3, task_set="basic", seed0=100):
 
 def score_external(project, out_dir):
     out = Path(out_dir); idx = json.loads((out / "index.json").read_text()); ts = Toolset(project)
-    basic, hard = make_tasks(ts); tasks = {t["id"]: t for t in (basic if idx["set"] == "basic" else hard)}
-    refs = {i: t["solve"](ts) for i, t in tasks.items()}; rows = []
+    tasks = {t["id"]: t for t in tasks_for(ts, idx["set"])}
+    refs = {i: (t.get("ref_solve") or t["solve"])(ts) for i, t in tasks.items()}; rows = []
     for r in idx["trials"]:
         f = out / f"{r['trial']}.answer.json"
         ans = json.loads(f.read_text()) if f.exists() else None
         ok, why = score(tasks[r["task"]], ans, refs[r["task"]], ts)
         rows.append({"task": r["task"], "trial": r["trial"], "pass": ok, "why": why})
-    df = pd.DataFrame(rows); per = df.groupby("task")["pass"].agg(["all", "mean"]); k = idx["k"]
-    return {"agent": "external", "set": idx["set"], "k": k, "pass_hat_k": round(float(per["all"].mean()), 3),
-            "pass_at_1": round(float(df["pass"].mean()), 3), "per_task": {i: f"{int(round(r['mean'] * k))}/{k}" for i, r in per.iterrows()},
-            "failures": df[~df["pass"]].to_dict("records")}
+    return _summary(pd.DataFrame(rows), "external", idx["set"], idx["k"], ts.checks)

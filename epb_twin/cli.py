@@ -4,7 +4,8 @@
   check --project P                      read, normalise and validate the record; print the report
   tools                                  list the tools and their arguments (JSON schema)
   call --project P TOOL 'JSON'           run one tool, print its output
-  bench --project P [--set basic|hard] [--agent scripted|naive|openai|anthropic] [--model M] [--base-url U] [--k 3]
+  bench --project P [--set basic|hard|data|back] [--checks on|off] [--agent scripted|naive|openai|anthropic]
+        [--model M] [--base-url U] [--k 3]
   bench --project P --prepare-external DIR [--set ...] [--k 3]   /   --score-external DIR
   mcp --project P                        serve the tools to an MCP client over stdio
 """
@@ -22,7 +23,7 @@ def mcp_serve(project):
     from .agent import tool_schemas
     ts = Toolset(project)
     tools = [{"name": t["name"], "description": t["description"], "inputSchema": t["input_schema"]}
-             for t in tool_schemas("anthropic") if t["name"] != "submit_answer"]
+             for t in tool_schemas("anthropic", list(ts.TOOLS)) if t["name"] != "submit_answer"]
     for line in sys.stdin:
         if not line.strip():
             continue
@@ -54,7 +55,8 @@ def main(argv=None):
     c = sub.add_parser("check"); c.add_argument("--project", required=True)
     sub.add_parser("tools")
     k = sub.add_parser("call"); k.add_argument("--project", required=True); k.add_argument("tool"); k.add_argument("args", nargs="?", default="{}")
-    b = sub.add_parser("bench"); b.add_argument("--project", required=True); b.add_argument("--set", default="basic", choices=["basic", "hard"])
+    b = sub.add_parser("bench"); b.add_argument("--project", required=True); b.add_argument("--set", default="basic", choices=["basic", "hard", "data", "back"])
+    b.add_argument("--checks", choices=["on", "off"], help="quality checks in the tools (default: the project file)")
     b.add_argument("--agent", default="scripted", choices=["scripted", "naive", "openai", "anthropic"])
     b.add_argument("--model"); b.add_argument("--base-url"); b.add_argument("--k", type=int, default=3)
     b.add_argument("--prepare-external"); b.add_argument("--score-external"); b.add_argument("--out")
@@ -92,7 +94,8 @@ def main(argv=None):
             else:
                 from .agent import AnthropicAgent
                 ag = AnthropicAgent(a.model)
-            res = B.run(a.project, ag, a.k, a.set, work=Path(a.project).resolve().parent / "_bench")
+            res = B.run(a.project, ag, a.k, a.set, work=Path(a.project).resolve().parent / "_bench",
+                        checks=None if a.checks is None else a.checks == "on")
         _print(res)
         if a.out:
             Path(a.out).write_text(json.dumps(res, indent=1, default=str))

@@ -17,8 +17,14 @@ pip install -e ".[fe]" -c constraints-fe.txt       # 有限元推进模型：Kra
 python -m epb_twin demo demo_project
 python -m epb_twin check --project demo_project/project.yaml
 python -m epb_twin bench --project demo_project/project.yaml --agent scripted   # 1.00，流程正常
-python -m epb_twin bench --project demo_project/project.yaml --agent naive      # 分数低，说明数据偏差确有影响
+python -m epb_twin bench --project demo_project/project.yaml --agent naive      # 分数低，说明格式错误确有影响
+python -m epb_twin bench --project demo_project/project.yaml --set data --checks off   # 数值错误未被发现，分数低
+python -m epb_twin bench --project demo_project/project.yaml --set data --checks on    # 质量检查指出每个错误，1.00
+python -m epb_twin bench --project demo_project/project.yaml --set back                # 由监测点反演盾尾间隙支护 lambda
 ```
+四组任务：basic（常规）、hard（应拒绝或追问的请求）、data（含错误数值的记录）、back（由监测点反演）。
+质量检查默认开启（`project.yaml` 中 `quality_checks: true`），会标出 kPa 误记为 bar、同一版本重复录入的环、
+土层厚度大于覆土、压力计读数冻结、推力以 MN 记录等问题，只给出环号，不输出逐环数值。
 示范项目的掘进、地层和数据全部为随机生成的虚构数据。
 
 ## 3. 配置自己的项目

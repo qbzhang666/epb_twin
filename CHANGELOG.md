@@ -2,6 +2,21 @@
 Versions follow semantic versioning. The standard record has its own version (`epb_twin.schema.SCHEMA_VERSION`);
 a record or adapter written for schema 1.x keeps working within 1.x.
 
+## 0.3.0 (unreleased, Dec 2026)
+- Quality checks in the tools (`quality_checks` in the project file, default on; `Toolset(..., checks=False)` or
+  `EPB_TWIN_CHECKS=0` switches them off): pressures above three times the window median, rings entered twice under the
+  same revision, soil thicker than the cover, a frozen face-pressure logger, thrust below a tenth of the median. Flags
+  in `normalise_record`, `list_windows`, `build_window` and `decompose_loads`; a window with missing rings is refused
+  with the rings named.
+- Seeded wrong values (`epb_twin.errors`, six kinds) on top of the formatting errors (`make_variant(..., wrong_value=)`).
+- Benchmark sets `data` (the basic tasks with one wrong value each; outcomes correct, stopped, flagged, silent) and
+  `back` (gap-support back-analysis); `bench --set data|back` and `--checks on|off`.
+- Back-analysis tools `monitoring_points` and `predict_settlement` (`epb_twin.backanalysis`), offered to agents and
+  MCP clients when the project file has a `backanalysis` section; the synthetic demo writes four monitoring points and
+  runs at three gap supports.
+- `decompose_loads` also returns `meas_noncontact_over_model_face` and `corr_noncontact_face`.
+- The tool outputs, quality flags and back-analysis results match the paper's own harness on its record.
+
 ## 0.2.0 (15 Nov 2026, DOI 10.5281/zenodo.24221314)
 - Advance model (`epb_twin.fe.advance`): optional machine actions, all off by default so that 0.1.0 cases reproduce
   exactly. Jack thrust on the newest lined ring (`ADV_JACK_KN`, with `ADV_JACK_BALANCE` or a logged cutterhead contact

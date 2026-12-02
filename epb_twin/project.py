@@ -14,6 +14,11 @@
       slurm: {account: myproj, partition: comp, cpus: 8, mem: 48G, python_env: /path/to/venv/bin/activate}
     guard: {min_rings: 5, max_series: 20}  # data boundary of the tool outputs
     audit: true                            # log every tool call to _audit/tool_calls.jsonl (arguments, size, hash)
+    quality_checks: true                   # flag wrong values the normaliser cannot absorb (see tools.py)
+    backanalysis:                          # optional: the two back-analysis tools (backanalysis.py)
+      monitoring: data/monitoring.csv      # point, drive, ring, window, step_mm, largest_mm, census
+      runs: data/backanalysis_runs.csv     # point, gap_lambda, S_mm: finished advance runs at each point
+      stiffness_factor: {log2_scale: [-1, 0, 1], factor: [1.62, 1.0, 0.59]}
 """
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -39,6 +44,8 @@ class Project:
     runner: dict = field(default_factory=dict)
     guard: dict = field(default_factory=dict)
     audit: bool = True
+    quality_checks: bool = True
+    backanalysis: dict = None
 
     @property
     def results_dir(self):
@@ -57,4 +64,17 @@ def load_project(path):
                    machine=load_machine(rel("machine")), ground=load_ground(rel("ground")),
                    load_ground=LoadGround.from_dict(g_raw["load_model"]),
                    window={"n_rings": 45, "grout_overpressure_bar": 0.5, **(d.get("window") or {})}, runner=runner,
-                   guard={"min_rings": 5, "max_series": 20, **(d.get("guard") or {})}, audit=bool(d.get("audit", True)))
+                   guard={"min_rings": 5, "max_series": 20, **(d.get("guard") or {})}, audit=bool(d.get("audit", True)),
+                   quality_checks=bool(d.get("quality_checks", True)), backanalysis=_back(d.get("backanalysis"), root))
+
+
+def _back(b, root):
+    if not b:
+        return None
+    out = dict(b)
+    for k in ("monitoring", "runs"):
+        if k not in out:
+            raise ValueError(f"backanalysis needs '{k}' (a csv file)")
+        out[k] = (root / out[k]).resolve()
+    out.setdefault("stiffness_factor", {"log2_scale": [0.0], "factor": [1.0]})
+    return out

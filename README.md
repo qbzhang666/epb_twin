@@ -20,12 +20,16 @@ a **machine** file and a **ground** file. Everything else is shared.
 | 3 | Synthetic drive (`synthetic.py`), deviations, tools (`tools.py`), load model (`loads.py`), project file, agents (OpenAI-compatible, Anthropic, MCP, external), benchmark, CLI | done, tested |
 | 4 | Advance model in the package (`fe/`), units in adapters, adapter examples (logger, Chinese headers), audit log, licence, citation, CI (Python 3.9-3.13, three OS, FE smoke test), containers, docs (English, Chinese quick start) | done, tested |
 | 5 | Release v0.1.0 on GitHub with a Zenodo DOI (10.5281/zenodo.23426488) | done |
+| 6 | Release v0.2.0: machine actions in the advance model, local-model guide (10.5281/zenodo.24221314) | done |
+| 7 | v0.3.0: quality checks in the tools, data-error and back-analysis task sets, two back-analysis tools, synthetic monitoring | done, tested |
 
 ## Quick start
 ```
 pip install -e .
 python -m epb_twin demo demo_project
 python -m epb_twin bench --project demo_project/project.yaml --agent scripted
+python -m epb_twin bench --project demo_project/project.yaml --set data --checks on --agent scripted
+python -m epb_twin bench --project demo_project/project.yaml --set back --agent scripted
 ```
 Full guide: `docs/USER_GUIDE.md` (installation, project set-up, adapters, machine and ground files, tools, language
 models, benchmark, data boundary, compatibility).

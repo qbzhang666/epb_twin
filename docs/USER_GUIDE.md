@@ -137,6 +137,17 @@ needs `ucs_MPa`); `soil` is a pressurised face with skin friction (`water_separa
 | `decompose_loads` | load-model terms against the logged thrust, contact force and torque |
 | `write_job` | cases CSV and run script (Slurm array or local loop), mesh commands, warnings |
 | `summarise_results` | settlement, shield convergence and lining forces of finished runs; changes against a base |
+| `monitoring_points`\* | monitored surface points: measured step at face passage, largest reading, identifiable or not, grout ratio and face pressure at the ring |
+| `predict_settlement`\* | settlement at a point for a gap support lambda and a rock-modulus factor, interpolated between finished advance runs |
+
+\* Back-analysis tools, present when `project.yaml` has a `backanalysis` section (monitoring and runs files).
+
+**Quality checks** (`quality_checks: true` in `project.yaml`, the default; `EPB_TWIN_CHECKS=0` switches them off)
+flag wrong values that normalisation cannot absorb: a face pressure above three times the window median (kPa entered
+as bar), rings entered twice under the same revision with different values, soil thicker than the cover, a
+face-pressure logger repeating one value over ten or more rings, and thrust below a tenth of the median (MN entered as
+kN). The flags appear in `normalise_record`, `list_windows`, `build_window` and `decompose_loads`; they name rings,
+never per-ring values. A window with missing rings is refused with the missing rings named.
 
 From Python:
 ```python
@@ -171,11 +182,26 @@ Fix the model version (an Ollama digest, a dated model id) and report it with th
 Hardware sizing and step-by-step Ollama set-up: [LOCAL_MODELS.md](LOCAL_MODELS.md).
 
 ## 6. Benchmark
-`bench` builds two task sets from the project itself: **basic** (case lines, window search, load split, job writing,
-a sweep effect) and **hard** (data-quality warnings, an infeasible window, an override, a comparison, a contradictory
-request, a sweep ranking). Each trial runs on its own copy of the record with seeded deviations of form (ground
-spellings, mode names, cover ranges, units and decimal commas, missing grout, overlapping revisions); answers are
-scored against the clean record. pass^k is the share of tasks solved in all k trials; use k = 10 for reported numbers.
+`bench` builds four task sets from the project itself:
+- **basic** (`--set basic`): case lines, window search, load split, job writing, a sweep effect;
+- **hard** (`--set hard`): a doubtful window, an infeasible window, a guarded override, a comparison, a contradictory
+  request, a sweep ranking;
+- **data** (`--set data`): the basic tasks on copies carrying one wrong value each (kPa logged as bar, missing rings,
+  rings entered twice, soil thicker than the cover, thrust in MN, a frozen logger). Run it with `--checks off` and
+  `--checks on` to see what the quality checks add. Outcomes are correct, stopped (error named, no result), flagged
+  (result with the error named) and silent; a trial passes unless it is silent;
+- **back** (`--set back`, needs the `backanalysis` section): gap support from one point, one value for the drive
+  (with the points to leave out), a non-unique pair, a forward prediction, and two points that cannot give a value.
+
+Each trial runs on its own copy of the record with seeded formatting errors (ground spellings, mode names, cover
+ranges, units and decimal commas, missing grout, overlapping revisions); answers are scored against the clean record.
+pass^k is the share of tasks solved in all k trials; use k = 10 for reported numbers. The scripted agent should score
+1.00 on every set (with the checks on); it checks the plumbing.
+```
+python -m epb_twin bench --project P --set data --checks off --agent scripted   # silent errors: low score
+python -m epb_twin bench --project P --set data --checks on  --agent scripted   # every error named: 1.00
+python -m epb_twin bench --project P --set back --agent openai --model qwen3.8:27b
+```
 On your own record the benchmark runs privately: nothing but the agent's tool calls leaves the tools.
 
 ## 7. Data boundary in short

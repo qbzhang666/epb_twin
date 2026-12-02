@@ -1,12 +1,18 @@
-"""The six tools (layer 7). Each is a plain function of JSON-serialisable input and output, bound to a project.
-Outputs are window-level aggregates only: the guard rejects numeric series longer than guard.max_series, and no
-aggregate is formed over fewer than guard.min_rings rings, so per-ring values never leave the analyst's computer.
+"""The six core tools (layer 7), and the two back-analysis tools when the project configures them (backanalysis.py).
+Each is a plain function of JSON-serialisable input and output, bound to a project. Outputs are window-level
+aggregates only: the guard rejects numeric series longer than guard.max_series, and no aggregate is formed over fewer
+than guard.min_rings rings, so per-ring values never leave the analyst's computer.
+
+Quality checks (project key quality_checks, default true; Toolset(..., checks=False) switches them off) flag wrong
+values that normalisation cannot absorb: pressures above three times the window median (kPa entered as bar), rings
+entered twice under the same revision, soil thicker than the cover, a face-pressure logger repeating one value, and
+thrust below a tenth of the median (MN entered as kN). Flags name the rings; they never carry per-ring values.
 
     from epb_twin.tools import Toolset
     ts = Toolset("project.yaml")
     ts.list_windows(n_rings=45, sort_by="soil_thick_mean")
 """
-import hashlib, json, math, time
+import hashlib, json, math, os, time
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -17,6 +23,28 @@ from . import loads as L
 
 class ToolError(ValueError):
     pass
+
+
+def same_revision_duplicates(raw):
+    """(drive, ring) pairs entered twice under the same revision with different values (standard column names)."""
+    k = [c for c in ("drive", "ring_no", "source_rev") if c in raw]
+    if len(k) < 3:
+        return set()
+    r = raw.copy(); r["source_rev"] = pd.to_numeric(r["source_rev"], errors="coerce")
+    g = r[r.duplicated(k, keep=False)].drop_duplicates()
+    g = g[g.duplicated(k, keep=False)]
+    return {(str(d), int(n)) for d, n in zip(g.drive, g.ring_no)}
+
+
+def _longest_run(v):
+    best, n, i0, b0 = 1, 1, 0, 0
+    for i in range(1, len(v)):
+        n = n + 1 if (pd.notna(v[i]) and v[i] == v[i - 1]) else 1
+        if n == 1:
+            i0 = i
+        if n > best:
+            best, b0 = n, i0
+    return best, b0
 
 
 def _py(v):
@@ -55,12 +83,18 @@ WINDOW_KEYS = ["drive", "ring_from", "ring_to", "cover_mean", "soil_thick_mean",
 
 
 class Toolset:
-    def __init__(self, project):
+    def __init__(self, project, checks=None):
         self.p = load_project(project) if isinstance(project, (str, Path)) else project
-        self._tables = {}
+        self._tables = {}; self._dups = {}
+        env = os.environ.get("EPB_TWIN_CHECKS")
+        self.checks = bool(checks if checks is not None else (env not in ("0", "false", "off") if env else self.p.quality_checks))
         raw = {"normalise_record": self.normalise_record, "list_windows": self.list_windows,
                "build_window": self.build_window, "decompose_loads": self.decompose_loads,
                "write_job": self.write_job, "summarise_results": self.summarise_results}
+        if self.p.backanalysis:
+            from .backanalysis import BackAnalysis
+            self.back = BackAnalysis(self)
+            raw.update({"monitoring_points": self.back.monitoring_points, "predict_settlement": self.back.predict_settlement})
         self.TOOLS = {k: self._audited(k, f) for k, f in raw.items()}
 
     def _audited(self, name, f):
@@ -114,7 +148,46 @@ class Toolset:
             path = Path(key)
             raw = pd.read_csv(path) if path.suffix.lower() == ".csv" else pd.read_excel(path)
             self._tables[key] = normalise(raw, self.p.adapter, self.r_exc)
+            self._dups[key] = same_revision_duplicates(self.p.adapter.rename(raw))
         return self._tables[key]
+
+    # ---------------------------------------------------------------- quality checks
+    def _rings_txt(self, r):
+        r = sorted(int(x) for x in r); mx = int(self.p.guard["max_series"])
+        return ", ".join(map(str, r[:mx])) + (" ..." if len(r) > mx else "")
+
+    def quality_flags(self, g, record=None):
+        """Flags over the rings g of one drive (normalised table); empty when the checks are off."""
+        if not self.checks or g.empty:
+            return []
+        out = []; g = g.sort_values("ring_no")
+        for c, lab in (("face_crown_bar", "crown"), ("face_axis_bar", "axis")):
+            if c in g and g[c].notna().any():
+                med = g[c].median(); bad = g[(g[c] > 3 * med) | (g[c] > 8)]
+                if len(bad):
+                    out.append(f"{len(bad)} rings with {lab} face pressure above three times the median ({med:.2f} bar), "
+                               f"possibly kPa entered as bar: rings {self._rings_txt(bad.ring_no)}")
+        dup = self._dups.get(str(record or self.p.record), set())
+        d = [n for n in g.ring_no if (str(g.drive.iloc[0]), int(n)) in dup]
+        if d:
+            out.append(f"{len(d)} rings appear twice with the same permit revision and different values (the record keeps "
+                       f"one of them): rings {self._rings_txt(d)}")
+        if {"soil_thickness_m", "cover_m"} <= set(g):
+            bad = g[g.soil_thickness_m > g.cover_m + 0.5]
+            if len(bad):
+                out.append(f"{len(bad)} rings with soil thickness greater than the cover (soil below the tunnel crown): "
+                           f"rings {self._rings_txt(bad.ring_no)}")
+        if "face_crown_bar" in g and len(g) >= 10:
+            n, i0 = _longest_run(g.face_crown_bar.to_numpy())
+            if n >= 10:
+                out.append(f"crown face pressure identical over {n} consecutive rings from ring {int(g.ring_no.iloc[i0])} "
+                           "(logger possibly frozen)")
+        if "thrust_kn" in g and g.thrust_kn.notna().any():
+            med = g.thrust_kn.median(); bad = g[g.thrust_kn < 0.1 * med]
+            if len(bad):
+                out.append(f"{len(bad)} rings with thrust below a tenth of the median ({med:.0f} kN), possibly MN entered "
+                           f"as kN: rings {self._rings_txt(bad.ring_no)}")
+        return out
 
     @staticmethod
     def window_stats(s):
@@ -148,7 +221,10 @@ class Toolset:
         t, rep = self.table(record)
         drives = {str(d): {"rings": int(len(g)), "ring_from": int(g.ring_no.min()), "ring_to": int(g.ring_no.max()),
                            "with_context": int(g.has_context.sum())} for d, g in t.groupby("drive")}
-        return self.guard({"record": Path(record or self.p.record).name, "deviations": rep, "drives": drives})
+        out = {"record": Path(record or self.p.record).name, "deviations": rep, "drives": drives}
+        if self.checks:
+            out["quality_flags"] = {str(d): self.quality_flags(g, record) for d, g in t.groupby("drive")}
+        return self.guard(out)
 
     def list_windows(self, n_rings=None, sort_by="soil_thick_mean", descending=True, top=10, drive=None,
                      max_bad_cover_rings=0, record=None):
@@ -165,6 +241,10 @@ class Toolset:
         w = w.sort_values(sort_by, ascending=not descending)
         rows = [{k: _py(round(v, 3) if isinstance(v, float) else v) for k, v in r.items()}
                 for r in w[WINDOW_KEYS].head(int(top)).to_dict("records")]
+        if self.checks:
+            for r in rows:
+                r["quality_flags"] = self.quality_flags(t[(t.drive.astype(str) == str(r["drive"])) &
+                                                          t.ring_no.between(r["ring_from"], r["ring_to"])], record)
         return self.guard({"n_candidates": int(len(w)), "sorted_by": sort_by, "windows": rows})
 
     def build_window(self, drive, ring_from, n_rings=None, name="W", grout_overpressure_bar=None, record=None):
@@ -176,6 +256,10 @@ class Toolset:
         name = str(name).strip().upper(); drive = str(drive).strip().upper(); ring_from = int(ring_from)
         g = t[(t.drive.astype(str).str.upper() == drive) & t.has_context & t.ring_no.between(ring_from, ring_from + n_rings - 1)]
         if len(g) != n_rings or g.ring_no.diff().fillna(1).ne(1).any():
+            if self.checks:
+                miss = sorted(set(range(ring_from, ring_from + n_rings)) - set(int(x) for x in g.ring_no))
+                raise ToolError(f"{drive} {ring_from}-{ring_from + n_rings - 1}: rings missing from the record or without "
+                                f"context: {self._rings_txt(miss)} (window must be contiguous)")
             raise ToolError(f"{drive} {ring_from}-{ring_from + n_rings - 1}: {len(g)} of {n_rings} rings have context "
                             "(window must be contiguous)")
         s = self.window_stats(g)
@@ -196,6 +280,7 @@ class Toolset:
             flags.append(f"operating mode changes within the window ({s['modes']})")
         if int(g.ring_no.max()) == int(t[t.drive.astype(str).str.upper() == drive].ring_no.max()):
             flags.append("window ends at the last ring of the drive in the record")
+        flags += self.quality_flags(g, record)
         stats = {k: _py(round(v, 4) if isinstance(v, float) else v) for k, v in s.items()}
         return self.guard({"window": {"drive": drive, "ring_from": ring_from, "ring_to": ring_from + n_rings - 1},
                            "case": case, "stats": stats, "flags": flags,
@@ -254,10 +339,14 @@ class Toolset:
             out.update({"meas_contact_share": round(float((d.contact_meas_kn / d.thrust_meas_kn).mean()), 3),
                         "model_cutting_over_contact": round(float((d.thrust_cutting_kn / d.contact_meas_kn).mean()), 3),
                         "model_face_over_meas_noncontact": round(float((d.thrust_face_kn / (d.thrust_meas_kn - d.contact_meas_kn)).mean()), 3),
+                        "meas_noncontact_over_model_face": round(float(((d.thrust_meas_kn - d.contact_meas_kn) / d.thrust_face_kn).mean()), 3),
+                        "corr_noncontact_face": round(float(np.corrcoef(d.thrust_meas_kn - d.contact_meas_kn, d.thrust_face_kn)[0, 1]), 3),
                         "meas_remainder_mean_kn": round(float((d.thrust_meas_kn - d.contact_meas_kn - d.thrust_face_kn).mean()), 0)})
         out["model_friction_mean_kn"] = round(float(fric.mean()), 0)
         if ring_from is not None:
             out["window"] = {"ring_from": int(s.ring_no.min()), "ring_to": int(s.ring_no.max())}
+        if self.checks:
+            out["quality_flags"] = self.quality_flags(s, record)
         return self.guard(out)
 
     def model_cmd(self):

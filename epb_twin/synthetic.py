@@ -2,9 +2,10 @@
 
     python -m epb_twin demo ./demo_project
 
-writes project.yaml, adapter.yaml, machine.yaml, ground.yaml, data/record.csv (raw, in the adapter's column names)
-and results/*.json (synthetic run summaries for the summary tool). Everything is generated from a seed; the drive,
-its ground and its numbers are fictitious."""
+writes project.yaml, adapter.yaml, machine.yaml, ground.yaml, data/record.csv (raw, in the adapter's column names),
+results/*.json (synthetic run summaries for the summary tool) and, for the back-analysis tools, data/monitoring.csv
+(four surface points) and data/backanalysis_runs.csv (settlement at each point from runs at three gap supports).
+Everything is generated from a seed; the drive, its ground, its monitoring and its numbers are fictitious."""
 import json, math, shutil
 from pathlib import Path
 import numpy as np
@@ -36,7 +37,19 @@ runner:
   results_dir: results
   summary_pattern: "adv_{tag}_summary.json"
 guard: {min_rings: 5, max_series: 20}
+quality_checks: true
+backanalysis:
+  monitoring: data/monitoring.csv
+  runs: data/backanalysis_runs.csv
+  stiffness_factor: {log2_scale: [-1, 0, 1], factor: [1.6, 1.0, 0.6]}
 """
+# Synthetic monitoring: two identifiable points, one on an over-grouted ring that no gap support reproduces, and one
+# whose response is below the noise. Runs: settlement at the point at face passage for gap support 0, 0.5 and 1.
+MONITORING = [("P1", "D1", 60, "W1", 40, 12.0, 13.6, "identified"), ("P2", "D1", 100, "W2", 80, 10.5, 11.2, "identified"),
+              ("P3", "D1", 104, "W2", 80, 4.0, 4.3, "identified"), ("P4", "D2", 80, "W3", 60, -2.5, 3.9, "below_noise")]
+RUNS = {"P1": (22.0, 15.0, 8.0), "P2": (21.0, 14.5, 8.5), "P3": (21.5, 14.8, 8.8), "P4": (18.0, 12.5, 7.5)}
+OVERGROUTED = ("D1", 104, 1.25)
+
 
 
 def _smooth(rng, n, lo, hi, waves=3):
@@ -107,7 +120,13 @@ def write_demo(out_dir, seed=7):
     raw = t.rename(columns={"face_crown_bar": "p_crown_bar", "face_axis_bar": "p_axis_bar", "thrust_kn": "thrust_kN",
                             "cutterhead_torque_mnm": "torque_MNm", "ground_set": "ground_class", "mode": "operating_mode"})
     raw["ground_class"] = raw["ground_class"].map({"S": "S", "R": "R", "S/W": "S/W", "S/R": "S/R", "W/R": "W/R"})
+    d, r, f = OVERGROUTED; m = (raw.drive == d) & (raw.ring_no == r)
+    raw.loc[m, "total_grout_m3"] = (raw.loc[m, "theoretical_grout_m3"] * f).round(2)
     raw.to_csv(out / "data" / "record.csv", index=False)
+    pd.DataFrame(MONITORING, columns=["point", "drive", "ring", "window", "window_from", "step_mm", "largest_mm", "census"]
+                 ).to_csv(out / "data" / "monitoring.csv", index=False)
+    pd.DataFrame([(p, lam, s_) for p, v in RUNS.items() for lam, s_ in zip((0.0, 0.5, 1.0), v)],
+                 columns=["point", "gap_lambda", "S_mm"]).to_csv(out / "data" / "backanalysis_runs.csv", index=False)
     rng = np.random.default_rng(seed + 1)
     runs = {"A_base": 1.0, "A_re75": 1.55, "A_re300": 0.72, "A_gp05": 1.9, "A_gp0": 2.6, "A_j03": 1.04, "A_fe40": 0.93}
     for tag, f in runs.items():

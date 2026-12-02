@@ -1,5 +1,6 @@
-"""Seeded deviations of form (layer 3): the same record written the way permit sheets and logger exports write it.
-Values are unchanged in substance. Applied to a clean standard table, returned in the adapter's raw column names."""
+"""Seeded formatting errors (layer 3): the same record written the way permit sheets and logger exports write it.
+Values are unchanged in substance. Applied to a clean standard table, returned in the adapter's raw column names.
+With wrong_value, one seeded wrong value (errors.py) is added on top."""
 import re
 import numpy as np
 import pandas as pd
@@ -21,8 +22,9 @@ def ground_spellings(code):
     return out
 
 
-def make_variant(clean: pd.DataFrame, adapter, seed: int, kinds=KINDS, frac=0.3):
-    """clean: standard table (as from normalise or the synthetic generator). Returns a raw table for the adapter."""
+def make_variant(clean: pd.DataFrame, adapter, seed: int, kinds=KINDS, frac=0.3, wrong_value=None, windows=None):
+    """clean: standard table (as from normalise or the synthetic generator). Returns a raw table for the adapter.
+    wrong_value: one of errors.KINDS, local to windows {"A": (drive, ring_from, n), "B": ..., "drive": ...}."""
     rng = np.random.default_rng(seed); t = clean.copy().reset_index(drop=True)
     pick = lambda: rng.random(len(t)) < frac
     if "ground" in kinds and "ground_set" in t:
@@ -55,5 +57,8 @@ def make_variant(clean: pd.DataFrame, adapter, seed: int, kinds=KINDS, frac=0.3)
         dup["face_crown_bar"] = [repr(float(v) + 0.3) if pd.notna(pd.to_numeric(v, errors="coerce")) and not isinstance(v, str) else v
                                  for v in dup["face_crown_bar"]]
         t = pd.concat([dup, t]).sample(frac=1.0, random_state=seed).reset_index(drop=True)
+    if wrong_value:
+        from .errors import apply_wrong_value
+        t = apply_wrong_value(t, clean, wrong_value, np.random.default_rng(seed + 7919), windows)
     t = t.drop(columns=[c for c in DERIVED if c in t])
     return t.rename(columns={s: r for s, r in adapter.columns.items() if s in t.columns})
