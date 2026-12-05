@@ -17,13 +17,15 @@ dependencies = ["numpy>=1.21", "pandas>=1.3", "pyyaml>=5.4"]
 excel = ["openpyxl"]
 anthropic = ["anthropic"]
 fe = ["gmsh", "KratosMultiphysics", "KratosGeoMechanicsApplication", "KratosStructuralMechanicsApplication", "KratosLinearSolversApplication"]
+dem = ["scipy", "KratosMultiphysics", "KratosDEMApplication"]
 test = ["pytest"]
 
 [project.scripts]
 epb-twin = "epb_twin.cli:main"
 
 [tool.setuptools]
-packages = ["epb_twin", "epb_twin.fe"]
+packages = ["epb_twin", "epb_twin.fe", "epb_twin.dem"]
 
 [tool.setuptools.package-data]
 epb_twin = ["adapters/*.yaml", "specs/*.yaml"]
+"epb_twin.dem" = ["*.json", "*.csv", "*.slurm", "reference/*.json"]

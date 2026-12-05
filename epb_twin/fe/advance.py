@@ -119,6 +119,13 @@ RING_H = float(ENV("ADV_RING_HOURS", 2.0))                            # h per ri
 P_TAU = float(ENV("ADV_GROUT_PDECAY_H", 0.0))                         # h; > 0: the injection pressure stays on after the
 #   grout body is activated (outwards on the ground, inwards on the lining extrados) and decays as exp(-t / P_TAU) with
 #   the grout age t, so the load passes gradually to the hardening grout; 0: removed when the grout body is activated
+LAG = int(ENV("ADV_LINING_LAG", "1"))                                 # stages between leaving the tail and the lining: 1 (default,
+#   earlier cases) or 0 (the ring built in the tail is lined as the tail passes, the grout injected at the same time and its
+#   pressure kept on ground and lining, decaying with ADV_GROUT_PDECAY_H; needs the grout annulus and summed loads)
+if LAG not in (0, 1):
+    raise SystemExit("ADV_LINING_LAG must be 0 or 1")
+if LAG == 0 and (P_TAU <= 0 or T_G <= 0 or ENV("ADV_LOADS", "sum") != "sum"):
+    raise SystemExit("ADV_LINING_LAG=0 needs ADV_GROUT_PDECAY_H > 0, ADV_GROUT_T > 0 and ADV_LOADS=sum")
 if P_TAU > 0 and T_G <= 0:
     raise SystemExit("ADV_GROUT_PDECAY_H needs the grout annulus (ADV_GROUT_T > 0)")
 if T_G > 0 and LINING != "solid":
@@ -468,7 +475,7 @@ def run():
                 off.append(f"gap{jt + 1}")
             released.append(jt)
         # the ring released one stage earlier: lined, its grout load removed (taken by the lining)
-        jl = jt - 1; new_lining = []
+        jl = jt - LAG; new_lining = []                                # LAG = 1: lined one stage after leaving the tail; 0: as it leaves
         if jl >= 0:
             new_lining = [f"lining{jl + 1}"] + ([f"grout{jl + 1}_b"] if T_G > 0 else []); lined.append(jl); off.append(f"grout{jl + 1}")
             active = active + new_lining
@@ -482,7 +489,7 @@ def run():
         bc["load_groups"] = on + keep_gap + bk_on
         bc["off_groups"] = off + [f"face{j + 1}" for j in range(k - 1)] + [f"gap{j + 1}" for j in range(max(jt, 0)) if f"gap{j + 1}" in loads] + bk_off
         if SUM_LOADS:
-            act = ([f"face{k + 1}"] + [f"gap{j + 1}" for j in range(max(jt + 1, 0), k + 1)] + ([f"grout{jt + 1}"] if jt >= 0 else [])
+            act = ([f"face{k + 1}"] + [f"gap{j + 1}" for j in range(max(jt + 1, 0), k + 1)] + ([f"grout{jt + 1}"] if jt >= 0 and LAG > 0 else [])
                    + ([f"bk{j + 1}" for j in range(max(jl - N_BACKUP + 1, 0), jl + 1)] if jl >= 0 else [])
                    + ([f"cut{k + 1}"] if not (FRICTION == "fe" and MU > 0 and JACK > 0 and JACK_BAL and CUT <= 0) else []) + ([f"jack{jl + 1}"] if jl >= 0 else []))
             T = np.zeros((len(xyz), 3))
@@ -641,7 +648,7 @@ def run():
                             shield_mode=SHIELD_MODE, gap_pressure_frac=GAP_P, steps=steps,
                             mohr_coulomb=MC, loads=("sum" if SUM_LOADS else "groups"), lining=LINING, shield_weight_kN=W_SHIELD / 1e3, backup_weight_kN=W_BACKUP / 1e3, backup_length_m=L_BACKUP, strength_c_kPa_phi_deg={u: [v[0] / 1e3, v[1]] for u, v in STRENGTH.items()} if MC else None,
                             jack_kN=JACK / 1e3, jack_balance=JACK_BAL, cutter_given_kN=CUT / 1e3, shield_mu=MU, friction=FRICTION, grout_t_m=T_G,
-                            grout_E0_MPa=G_E0 / 1e6, grout_E28_MPa=G_E / 1e6, grout_thalf_h=G_THALF, ring_hours=RING_H, grout_pdecay_h=P_TAU),
+                            grout_E0_MPa=G_E0 / 1e6, grout_E28_MPa=G_E / 1e6, grout_thalf_h=G_THALF, ring_hours=RING_H, grout_pdecay_h=P_TAU, lining_lag=LAG),
                surface_settlement_max_mm=round(float(-T[surf, 2].min() * 1e3), 2),
                surface_volume_loss_pct_at_y=dict(y_m=ysec, pct=round(V / (math.pi * R_EXC ** 2) * 100, 3)),
                centreline=dict(y=[round(float(v), 2) for v in xyz[axis[oa], 1]], settlement_mm=[round(float(-v * 1e3), 2) for v in T[axis[oa], 2]]),

@@ -2,7 +2,7 @@
 Versions follow semantic versioning. The standard record has its own version (`epb_twin.schema.SCHEMA_VERSION`);
 a record or adapter written for schema 1.x keeps working within 1.x.
 
-## 0.3.0 (unreleased, Dec 2026)
+## 0.3.0 (6 Dec 2026)
 - Quality checks in the tools (`quality_checks` in the project file, default on; `Toolset(..., checks=False)` or
   `EPB_TWIN_CHECKS=0` switches them off): pressures above three times the window median, rings entered twice under the
   same revision, soil thicker than the cover, a frozen face-pressure logger, thrust below a tenth of the median. Flags
@@ -15,7 +15,13 @@ a record or adapter written for schema 1.x keeps working within 1.x.
   MCP clients when the project file has a `backanalysis` section; the synthetic demo writes four monitoring points and
   runs at three gap supports.
 - `decompose_loads` also returns `meas_noncontact_over_model_face` and `corr_noncontact_face`.
+- Bonded-particle model of the disc cutter (`epb_twin.dem`, extra `[dem]`: Kratos DEMApplication 10.4.3, scipy):
+  packing, calibration tests (uniaxial compression, direct tension, Brazilian), indentation and linear cutting with
+  one or two discs; post-processing against the CSM model; the case tables and a Slurm script of the paper; result
+  summaries of the paper's 33 runs in `epb_twin/dem/reference` (`python -m epb_twin.dem.post --reference`).
 - The tool outputs, quality flags and back-analysis results match the paper's own harness on its record.
+- Advance model: `ADV_LINING_LAG` (default 1, as before; 0 lines the ring as it leaves the tail, with the grout pressure
+  kept on ground and lining and decaying with `ADV_GROUT_PDECAY_H`), the check of the paper's limitations section.
 
 ## 0.2.0 (15 Nov 2026, DOI 10.5281/zenodo.24221314)
 - Advance model (`epb_twin.fe.advance`): optional machine actions, all off by default so that 0.1.0 cases reproduce

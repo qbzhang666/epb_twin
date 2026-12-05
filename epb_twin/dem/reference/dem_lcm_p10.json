@@ -1,0 +1,43 @@
+{
+ "mode": "lcm",
+ "tag": "p10",
+ "particles": {
+  "n": 40900,
+  "coordination": 6.46,
+  "max_overlap_rel": 0.066
+ },
+ "penetration_mm": 10.0,
+ "spacing_mm": 90.0,
+ "v_m_s": 0.5,
+ "params": {
+  "r_min_mm": 2.0,
+  "r_max_mm": 3.0,
+  "phi": 0.58,
+  "rho": 240000.0,
+  "E_particle_GPa": 4.8,
+  "E_bond_GPa": 4.8,
+  "kn_ks": 2.5,
+  "bond_tensile_MPa": 3.8,
+  "bond_cohesion_MPa": 7.6,
+  "bond_friction_deg": 30.0,
+  "friction": 0.5,
+  "wall_friction": 0.3,
+  "radius_factor": 1.0,
+  "moment_coef": 0.1,
+  "dt": 3e-06,
+  "damping": 0.0
+ },
+ "A": {
+  "Fn_mean_kN": 2.37,
+  "Fn_peak_kN": 10.65,
+  "Fr_mean_kN": 0.728,
+  "n_samples": 1492
+ },
+ "B": {
+  "Fn_mean_kN": 2.88,
+  "Fn_peak_kN": 17.87,
+  "Fr_mean_kN": 0.733,
+  "n_samples": 1492
+ },
+ "seconds": 17084
+}

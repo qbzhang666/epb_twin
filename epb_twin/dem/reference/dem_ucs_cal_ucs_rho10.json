@@ -1,0 +1,31 @@
+{
+ "mode": "ucs",
+ "tag": "cal_ucs_rho10",
+ "particles": {
+  "n": 3681,
+  "coordination": 6.37,
+  "max_overlap_rel": 0.0704
+ },
+ "ucs_MPa": 14.419,
+ "strain_at_peak": 0.0054,
+ "E_GPa": 2.983,
+ "params": {
+  "r_min_mm": 2.0,
+  "r_max_mm": 3.0,
+  "phi": 0.58,
+  "rho": 24000.0,
+  "E_particle_GPa": 4.8,
+  "E_bond_GPa": 4.8,
+  "kn_ks": 2.5,
+  "bond_tensile_MPa": 3.8,
+  "bond_cohesion_MPa": 7.6,
+  "bond_friction_deg": 30.0,
+  "friction": 0.5,
+  "wall_friction": 0.3,
+  "radius_factor": 1.0,
+  "moment_coef": 0.1,
+  "dt": 1e-06,
+  "damping": 0.0
+ },
+ "seconds": 37
+}

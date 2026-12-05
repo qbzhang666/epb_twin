@@ -21,7 +21,7 @@ a **machine** file and a **ground** file. Everything else is shared.
 | 4 | Advance model in the package (`fe/`), units in adapters, adapter examples (logger, Chinese headers), audit log, licence, citation, CI (Python 3.9-3.13, three OS, FE smoke test), containers, docs (English, Chinese quick start) | done, tested |
 | 5 | Release v0.1.0 on GitHub with a Zenodo DOI (10.5281/zenodo.23426488) | done |
 | 6 | Release v0.2.0: machine actions in the advance model, local-model guide (10.5281/zenodo.24221314) | done |
-| 7 | v0.3.0: quality checks in the tools, data-error and back-analysis task sets, two back-analysis tools, synthetic monitoring | done, tested |
+| 7 | v0.3.0: quality checks in the tools, data-error and back-analysis task sets, two back-analysis tools, synthetic monitoring; bonded-particle disc-cutter model (`epb_twin.dem`) with the paper's runs | done, tested |
 
 ## Quick start
 ```
@@ -53,6 +53,12 @@ g = load_ground("ground.yaml")        # materials (E, nu, gamma, K0, c, phi) and
 Examples: `epb_twin/specs/machine_example_7m.yaml`, `epb_twin/specs/ground_example_two_layer.yaml`. The advance model
 reads `ADV_MACHINE` and `ADV_GROUND` (paths); single values can still be overridden by environment variables for sweeps.
 Needs PyYAML (`pip install pyyaml`).
+
+## Disc cutter model (optional)
+`pip install -e ".[dem]"` adds Kratos DEMApplication. `python -m epb_twin.dem.cut ucs --tag u1` runs a calibration
+test, `python -m epb_twin.dem.cut lcm --tag p14 --pen 14` a linear cutting test with two discs, and
+`python -m epb_twin.dem.post --reference` tabulates the paper's runs against the CSM model without running anything.
+Case tables and a Slurm script are in `epb_twin/dem/`.
 
 ## Tests
 `python -m pytest tests` (the finite element smoke test runs when `[fe]` is installed, about 1 min)
