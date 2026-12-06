@@ -2,7 +2,7 @@
 Versions follow semantic versioning. The standard record has its own version (`epb_twin.schema.SCHEMA_VERSION`);
 a record or adapter written for schema 1.x keeps working within 1.x.
 
-## 0.3.0 (6 Dec 2026)
+## 0.3.0 (6 Dec 2026, DOI 10.5281/zenodo.24879748)
 - Quality checks in the tools (`quality_checks` in the project file, default on; `Toolset(..., checks=False)` or
   `EPB_TWIN_CHECKS=0` switches them off): pressures above three times the window median, rings entered twice under the
   same revision, soil thicker than the cover, a frozen face-pressure logger, thrust below a tenth of the median. Flags

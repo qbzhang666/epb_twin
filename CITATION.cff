@@ -2,7 +2,11 @@ cff-version: 1.2.0
 message: "If you use epb_twin, please cite the software and the paper that describes it."
 title: "epb_twin: tested tools for ring-by-ring analysis of EPB shield drives"
 version: 0.3.0
+doi: 10.5281/zenodo.24879748
 identifiers:
+  - type: doi
+    value: 10.5281/zenodo.24879748
+    description: "Version 0.3.0"
   - type: doi
     value: 10.5281/zenodo.24221314
     description: "Version 0.2.0"
